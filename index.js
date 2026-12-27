@@ -5,7 +5,7 @@
 //         (إضافة · حذف · ترتيب) — أداة داخلية تحت «مركز عمليات الشحن
 //         والتحصيل» (قسم «أدوات أخرى»).
 //
-// skills: worker-builder v4.2.0 · constants v4.1.0 · html-builder — 24-11-2026
+// skills: worker-builder v4.5.0 · constants v4.1.0 — 27-12-2026
 //
 // 🔴 **الـ Worker ده بس — مفيش واجهة في الريبو ده.** الواجهة صفحة
 //    `Courier-Names.html` جوّه `Delivery-COD-Operations-Center` (نفس نمط
@@ -33,6 +33,10 @@
 // ⚠️ **وبعد كل كتابة بنعيد القراءة ونتأكد** (Step 5A ②): `userErrors: []`
 //    مش معناها إن القايمة اتغيّرت فعلاً.
 //
+// 🟢 **v2.1.0 (27-12-2026) — الاسم بالعربي + نشط/غير نشط** (طلب أحمد): عمودين `name_ar` و`is_active`
+//    بيتعدّلوا بـ`update_courier_profile` (`nameAr` · `active`). عرض بس: القيمة على الأوردر هي الاسم
+//    الإنجليزي زي ما هي، والإيقاف **مابيشيلش** المندوب من قايمة شوبيفاي.
+//
 // 🔴 **v2.0.0 (24-11-2026) — بروفايل المندوب في D1** (طلب أحمد):
 //    شوبيفاي = المصدر الوحيد لـ«مين المندوب» وترتيبه. D1 = خصائص كل اسم بس
 //    (تليفونين · صورة · رقم قومي · `extra` JSON). ⛔ D1 ما بتقررش مين في القايمة
@@ -46,7 +50,7 @@
 //    الصورة مش حساسة (قرار أحمد) — مصغّرة base64 في `courier_photos`.
 // ══════════════════════════════════════════════════════════════
 const TOOL_NAME      = 'courier_names';
-const WORKER_VERSION = '2.0.0';
+const WORKER_VERSION = '2.1.0';
 const API_VERSION    = '2026-01';
 
 // ─── §CONSTANTS::definition ───
@@ -325,7 +329,9 @@ const SCHEMA_SQL = [
      created_by      TEXT,
      updated_at      TEXT    NOT NULL,
      updated_by      TEXT,
-     removed_at      TEXT
+     removed_at      TEXT,
+     name_ar         TEXT,
+     is_active       INTEGER NOT NULL DEFAULT 1
    )`,
   `CREATE INDEX IF NOT EXISTS idx_courier_profiles_status ON courier_profiles(status)`,
   `CREATE TABLE IF NOT EXISTS courier_photos (
@@ -349,11 +355,21 @@ const SCHEMA_SQL = [
      locked_until TEXT
    )`,
 ];
+// v2.1.0 — أعمدة اتضافت على جدول موجود: `CREATE IF NOT EXISTS` مابيضيفهاش.
+// ⚠️ `is_active` (نشط/غير نشط — بيتحدد بإيد الموظف) غير `status` (في القايمة على شوبيفاي ولا اتشال).
+const SCHEMA_ADDED_COLUMNS = [
+  `ALTER TABLE courier_profiles ADD COLUMN name_ar TEXT`,
+  `ALTER TABLE courier_profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1`,
+];
 // CREATE IF NOT EXISTS — آمن يتكرر. بيتنفّذ مرة لكل isolate.
 let _schemaReady = false;
 async function ensureSchema(db) {
   if (_schemaReady) return;
   await db.batch(SCHEMA_SQL.map(q => db.prepare(q)));
+  for (const q of SCHEMA_ADDED_COLUMNS) {
+    try { await db.prepare(q).run(); }
+    catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+  }
   _schemaReady = true;
 }
 
@@ -443,7 +459,7 @@ function mergeExtra(current, patch) {
 // ─── §PROFILES::rows ───
 const PROFILE_SELECT = `
   SELECT p.id, p.name, p.kind, p.status, p.phone_primary, p.phone_secondary, p.extra, p.version,
-         p.created_at, p.updated_at, p.updated_by, p.removed_at,
+         p.created_at, p.updated_at, p.updated_by, p.removed_at, p.name_ar, p.is_active,
          ph.updated_at AS photo_updated_at
   FROM courier_profiles p LEFT JOIN courier_photos ph ON ph.courier_id = p.id`;
 
@@ -453,6 +469,7 @@ function parseExtra(t) {
 function shapeProfile(r, nidLast4) {
   const out = {
     id: r.id, name: r.name, kind: r.kind, status: r.status,
+    nameAr: r.name_ar || null, active: r.is_active !== 0,
     phonePrimary: r.phone_primary, phoneSecondary: r.phone_secondary,
     extra: parseExtra(r.extra), version: r.version,
     updatedAt: r.updated_at, updatedBy: r.updated_by,
@@ -465,7 +482,7 @@ function shapeProfile(r, nidLast4) {
   return out;
 }
 function emptyProfile(name) {
-  return { id: null, name, kind: kindFor(name), status: 'active', phonePrimary: null, phoneSecondary: null,
+  return { id: null, name, kind: kindFor(name), status: 'active', nameAr: null, active: true, phonePrimary: null, phoneSecondary: null,
            extra: {}, version: 0, updatedAt: null, updatedBy: null, hasPhoto: false, photoUpdatedAt: null,
            hasNationalId: false, nationalIdMasked: null };
 }
@@ -495,7 +512,8 @@ async function ensureProfile(db, name, employee) {
   }
   if (row.status === 'removed' || row.name !== name) {
     await db.prepare(
-      `UPDATE courier_profiles SET status = 'active', removed_at = NULL, name = ?, version = version + 1,
+      `UPDATE courier_profiles SET is_active = CASE WHEN status = 'removed' THEN 1 ELSE is_active END,
+              status = 'active', removed_at = NULL, name = ?, version = version + 1,
               updated_at = ?, updated_by = ? WHERE id = ?`
     ).bind(name, now, employee, row.id).run();
     return { id: row.id, created: false, reactivated: row.status === 'removed' };
@@ -583,20 +601,22 @@ function halt(status, error, stage, extra = {}) {
   return { ok: false, status, error, warnings: [], attempted: false, stage, ...extra };
 }
 
-// المندوب لازم يكون في قايمة شوبيفاي الحالية وشخص (مش Bosta/Showroom)
-async function resolvePerson(env, token, rawName) {
+// المندوب لازم يكون في قايمة شوبيفاي الحالية وشخص (مش Bosta/Showroom).
+// `allowSystem`: الاسم بالعربي بس — مش بيانات شخصية، فمسموح للأسماء النظامية كمان.
+async function resolvePerson(env, token, rawName, { allowSystem = false } = {}) {
   const name = cleanName(rawName);
   if (!name) return { halt: halt('rejected', 'اسم المندوب مطلوب', 'preflight') };
   const def = await readDefinition(env, token);
   const hit = def.couriers.find(c => c === name) ?? def.couriers.find(c => sameKey(c, name));
   if (!hit) return { halt: halt('rejected', `«${name}» مش في قايمة المناديب على شوبيفاي — حدّث الصفحة`, 'lookup', { name }) };
-  if (kindFor(hit) !== 'person')
+  if (!allowSystem && kindFor(hit) !== 'person')
     return { halt: halt('rejected', `«${hit}» اسم نظامي مش شخص — مالهوش بيانات شخصية`, 'preflight', { name: hit }) };
   return { name: hit };
 }
 
 async function doUpdateProfile(env, token, body, employee) {
-  const r = await resolvePerson(env, token, body.name);
+  const arabicOnly = 'nameAr' in body && !['phonePrimary', 'phoneSecondary', 'extra', 'active'].some(k => k in body);
+  const r = await resolvePerson(env, token, body.name, { allowSystem: arabicOnly });
   if (r.halt) return r.halt;
   const name = r.name;
   const fields = [];
@@ -610,6 +630,16 @@ async function doUpdateProfile(env, token, body, employee) {
     const p = normalizePhone(body.phoneSecondary);
     if (!p.ok) return halt('rejected', `التليفون الإضافي: ${p.error}`, 'preflight', { name });
     patch.phone_secondary = p.value; fields.push('phone_secondary');
+  }
+  if ('nameAr' in body) {
+    const empty = body.nameAr === null || (typeof body.nameAr === 'string' && !body.nameAr.trim());
+    const ar = empty ? null : cleanName(body.nameAr);
+    if (!empty && !ar) return halt('rejected', `الاسم بالعربي مرفوض — لازم نص من ١ لـ ${MAX_NAME_LEN} حرف`, 'preflight', { name });
+    patch.name_ar = ar; fields.push('name_ar');
+  }
+  if ('active' in body) {
+    if (typeof body.active !== 'boolean') return halt('rejected', 'الحالة لازم تكون نشط أو غير نشط', 'preflight', { name });
+    patch.is_active = body.active ? 1 : 0; fields.push('is_active');
   }
   if (!fields.length && !('extra' in body)) return halt('rejected', 'مفيش حقل مطلوب تعديله', 'preflight', { name });
 
@@ -626,6 +656,14 @@ async function doUpdateProfile(env, token, body, employee) {
   }
   const changed = Object.keys(patch).filter(k => (patch[k] ?? null) !== (cur[k] ?? null));
   if (!changed.length) return halt('already', 'البيانات دي هي المتسجّلة أصلاً — مفيش حاجة مطلوبة', 'lookup', { name });
+
+  // اسمين عربي متطابقين = مندوبين مايتفرّقوش في شاشات الاختيار (تحصيل فلوس) — منع مش تنبيه.
+  if (changed.includes('name_ar') && patch.name_ar) {
+    const dupAr = await env.DB.prepare(
+      `SELECT name FROM courier_profiles WHERE id != ? AND status = 'active' AND name_ar = ? LIMIT 1`
+    ).bind(cur.id, patch.name_ar).first();
+    if (dupAr) return halt('rejected', `الاسم «${patch.name_ar}» متسجّل للمندوب «${dupAr.name}» — ميّز بينهم`, 'preflight', { name });
+  }
 
   const now = new Date().toISOString();
   const sets = changed.map(k => `${k} = ?`).join(', ');
@@ -646,7 +684,8 @@ async function doUpdateProfile(env, token, body, employee) {
   }
   const fresh = await loadProfileByName(env.DB, name);
   return { ok: true, status: 'success', warnings: [], notices, attempted: true, stage: 'write', name,
-           fields: changed, message: `اتحدّثت بيانات «${name}»`, profile: shapeProfile(fresh) };
+           fields: changed, active: changed.includes('is_active') ? !!patch.is_active : undefined,
+           message: `اتحدّثت بيانات «${name}»`, profile: shapeProfile(fresh) };
 }
 
 async function doSetPhoto(env, token, body, employee) {
@@ -732,7 +771,7 @@ function profileLogFields(out, employee, name, verb) {
     notes: out.message || `${verb}: ${out.status}${out.error ? ' — ' + out.error : ''}`,
     extra: {
       result: out.status, stage: out.stage ?? null, name: out.name ?? name ?? null,
-      fields: out.fields, removed: out.removed || undefined,
+      fields: out.fields, removed: out.removed || undefined, active: out.active,
       error: out.error || undefined, source: TOOL_NAME,
     },
   };

@@ -173,6 +173,25 @@ sqlite.exec('ALTER TABLE cp_off RENAME TO courier_profiles');
 l2 = await call('get_couriers');
 ok(l2.couriers.includes('Hany') && l2.profiles['Hany'].id === null, 'مندوب بلا بروفايل = فاضي بدل ما يقع');
 
+// ── الاسم بالعربي + نشط/غير نشط (v2.1.0) ──
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Mona', nameAr: '  منى   علي ' });
+ok(r.status === 'success' && r.profile.nameAr === 'منى علي' && r.profile.active === true, JSON.stringify(r));
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Karim', nameAr: 'منى علي' });
+ok(r.status === 'rejected' && /متسجّل للمندوب/.test(r.error), 'اسم عربي مكرر مرفوض');
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Mona', active: 'no' });
+ok(r.status === 'rejected', 'active لازم boolean');
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Mona', active: false });
+ok(r.status === 'success' && r.profile.active === false);
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Bosta', nameAr: 'بوسطة' });
+ok(r.status === 'success' && r.profile.nameAr === 'بوسطة', 'الاسم بالعربي مسموح للأسماء النظامية');
+r = await call('update_courier_profile', { employee: 'Ali', name: 'Bosta', active: false });
+ok(r.status === 'rejected', 'الأسماء النظامية مابتتوقفش');
+const pubV = (await call('get_courier_profiles')).profiles.find(p => p.name === 'Mona');
+eq([pubV.nameAr, pubV.active], ['منى علي', false]);
+r = await call('remove_courier', { employee: 'Ali', name: 'Mona' });
+r = await call('add_courier', { employee: 'Ali', name: 'Mona' });
+eq([(await call('get_couriers')).profiles['Mona'].nameAr, (await call('get_couriers')).profiles['Mona'].active], ['منى علي', true], 'إعادة الإضافة = نشط');
+
 // ── سجل الإدارة القديم لسه شغّال ──
 r = await call('reorder_couriers', { employee: 'Ali', couriers: [...choices].reverse() });
 ok(r.status === 'success');

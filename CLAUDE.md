@@ -1,11 +1,19 @@
 # Courier-Names — Worker أسماء المناديب (`courier-names-worker`)
 
-**الإصدار:** `2.0.0` · **الأداة:** أسماء المناديب — إضافة / حذف / ترتيب قايمة `custom.courier` **+ بروفايل المندوب في D1** (تليفونين · صورة · رقم قومي بـPIN · `extra`)
+**الإصدار:** `2.1.0` · **الأداة:** أسماء المناديب — إضافة / حذف / ترتيب قايمة `custom.courier` **+ بروفايل المندوب في D1** (تليفونين · صورة · رقم قومي بـPIN · `extra`)
 
 > 🔴 **الريبو ده Worker وبس.** الواجهة صفحة `Courier-Names.html` جوّه
 > `Delivery-COD-Operations-Center` (قسم «أدوات أخرى» في الرئيسية). نفس نمط
 > `Partial-Delivery` / `Bosta-Orders-Upload`. **مفيش HTML هنا ومفيش نسخة تانية.**
 > ⛔ أي تعديل على الشاشة بيتعمل في ريبو الهب. أي تعديل على المنطق هنا.
+
+## 🆕 v2.1.0 (27-12-2026) — الاسم بالعربي ونشط/غير نشط (طلب أحمد)
+
+- عمودين على `courier_profiles`: `name_ar` (نص ≤ ٦٠ · NULL = مفيش) و`is_active` (1/0 · الافتراضي 1). بيتضافوا بـ`ALTER TABLE` من `ensureSchema` أول طلب — بلا خطوة يدوية.
+- التعديل بـ`update_courier_profile` (`nameAr` · `active`)، ومسموح `nameAr` بس للأسماء النظامية (`Bosta` · `Showroom`) — مابتتوقفش.
+- ⚠️ `is_active` غير `status`: الأول قرار الموظف، والتاني «في قايمة شوبيفاي ولا اتشال». الإيقاف **مابيلمسش** شوبيفاي.
+- اسمين عربي متطابقين لمندوبين في القايمة = مرفوض. إعادة إضافة اسم متشال = نشط.
+- القيمة على الأوردرات وفي D1 `logs` وفي ردود الأدوات لسه **الاسم الإنجليزي** — العربي للعرض بس.
 
 ## بتعمل إيه (v2.0.0)
 
@@ -80,7 +88,7 @@
 
 | الجدول | مسموح؟ | الأعمدة |
 |---|---|---|
-| `courier_profiles` | ✅ **قراءة بس** | `id` · `name` · `name_norm` · `kind` (`person`/`company`/`showroom`) · `status` (`active`/`removed`) · `phone_primary` · `phone_secondary` · `extra` (JSON) · `version` · `updated_at` |
+| `courier_profiles` | ✅ **قراءة بس** | `id` · `name` · `name_norm` · `kind` (`person`/`company`/`showroom`) · `status` (`active`/`removed`) · `phone_primary` · `phone_secondary` · `extra` (JSON) · `version` · `updated_at` · `name_ar` · `is_active` |
 | `courier_photos` | ✅ **قراءة بس** | `courier_id` · `mime` · `data` (base64 بلا prefix) · `bytes` · `updated_at` |
 | `courier_sensitive` | ⛔ **ممنوع** — `courier-names-worker` وحده | الرقم القومي |
 | `courier_pin_attempts` | ⛔ **ممنوع** | عدّاد PIN |
@@ -127,7 +135,7 @@ type : add_courier · remove_courier · reorder_couriers   ← اتبعتت لش
 
 | المهارة | الإصدار |
 |---|---|
-| ecommoda-worker-builder | v4.2.0 |
+| ecommoda-worker-builder | v4.5.0 |
 | ecommoda-constants | v4.1.0 |
 
 ## الفحص
@@ -138,4 +146,4 @@ node check-log-values.mjs    # لازم exit 0 قبل أي تسليم
 ```
 ⚠️ **ما اتجرّبش على D1 ولا شوبيفاي حقيقيين.** `D1` الحقيقية ممكن تفرق في تفاصيل (`meta.changes` · `batch`) — أول نداء حقيقي بعد النشر هو الاختبار الفعلي، ومعاه `?action=diag`.
 
-آخر تحديث: 24-11-2026 — v2.0.0 (بروفايل المندوب في D1 · الرقم القومي بـPIN). السابق: 05-10-2026 — v1.0.0 (الإطلاق الأول).
+آخر تحديث: 27-12-2026 — v2.1.0 (الاسم بالعربي · نشط/غير نشط). السابق: 24-11-2026 — v2.0.0 (بروفايل المندوب في D1 · الرقم القومي بـPIN). السابق: 05-10-2026 — v1.0.0 (الإطلاق الأول).

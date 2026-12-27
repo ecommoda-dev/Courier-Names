@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS courier_profiles (
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL, created_by TEXT,
   updated_at TEXT NOT NULL, updated_by TEXT,
-  removed_at TEXT
+  removed_at TEXT,
+  name_ar TEXT,                             -- الاسم بالعربي (v2.1.0)
+  is_active INTEGER NOT NULL DEFAULT 1      -- 1 نشط · 0 غير نشط (غير status)
 );
 CREATE INDEX IF NOT EXISTS idx_courier_profiles_status ON courier_profiles(status);
 CREATE TABLE IF NOT EXISTS courier_photos (
