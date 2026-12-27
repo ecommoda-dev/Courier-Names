@@ -5,7 +5,7 @@
 //         (إضافة · حذف · ترتيب) — أداة داخلية تحت «مركز عمليات الشحن
 //         والتحصيل» (قسم «أدوات أخرى»).
 //
-// skills: worker-builder v4.5.0 · constants v4.1.0 — 27-12-2026
+// skills: worker-builder v4.5.0 · constants v6.5.0 · graphql-helper v3.4.0 — 27-12-2026
 //
 // 🔴 **الـ Worker ده بس — مفيش واجهة في الريبو ده.** الواجهة صفحة
 //    `Courier-Names.html` جوّه `Delivery-COD-Operations-Center` (نفس نمط
@@ -50,8 +50,8 @@
 //    الصورة مش حساسة (قرار أحمد) — مصغّرة base64 في `courier_photos`.
 // ══════════════════════════════════════════════════════════════
 const TOOL_NAME      = 'courier_names';
-const WORKER_VERSION = '2.1.0';
-const API_VERSION    = '2026-01';
+const WORKER_VERSION = '2.2.0';
+const API_VERSION    = '2026-10';
 
 // ─── §CONSTANTS::definition ───
 const DEF_NAMESPACE = 'custom';
