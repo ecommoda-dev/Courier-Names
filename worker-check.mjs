@@ -197,6 +197,10 @@ r = await call('reorder_couriers', { employee: 'Ali', couriers: [...choices].rev
 ok(r.status === 'success');
 r = await call('get_logs');
 ok(r.ok && r.entries.length > 5);
+// v2.3.0 — ترتيب server-side: الافتراضي timestamp DESC · قيمة برّه القايمة = الافتراضي (مش 500)
+ok(r.entries.every((e, i, a) => i === 0 || a[i - 1].timestamp >= e.timestamp), 'get_logs الافتراضي = الأحدث الأول');
+r = await call('get_logs&sortBy=constructor&sortDir=asc');
+ok(r.ok && r.entries.length > 5 && r.entries.every((e, i, a) => i === 0 || a[i - 1].timestamp <= e.timestamp), 'sortBy برّه القايمة = timestamp (asc) من غير خطأ');
 const unreg = sqlite.prepare('SELECT COUNT(*) n FROM log_value_alerts').get().n;
 eq(unreg, 0, 'كل قيم اللوج مسجّلة — الحارس الديناميكي ما سجّلش أي تنبيه');
 

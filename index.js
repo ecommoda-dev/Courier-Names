@@ -5,7 +5,12 @@
 //         (إضافة · حذف · ترتيب) — أداة داخلية تحت «مركز عمليات الشحن
 //         والتحصيل» (قسم «أدوات أخرى»).
 //
-// skills: worker-builder v4.5.0 · constants v6.5.0 · graphql-helper v3.4.0 — 27-12-2026
+// skills: worker-builder v4.6.1 · constants v6.5.0 · graphql-helper v3.4.0 — 28-12-2026
+//
+// v2.3.0 (28-12-2026) — مطابقة worker-builder v4.6.1: `diag` زاد سطري «تطبيق شوبيفاي (Custom App)»
+//   و«شوبيفاي API version» (المطلوب · الفعلي — diagShopifyApp بنفس API_VERSION) · get_logs بقى
+//   بيقبل `sortBy`/`sortDir` اختياري عبر orderByClause (قايمة بيضاء + كاسر تعادل `id`؛ من غيرهم
+//   = timestamp DESC, id DESC — نفس الترتيب) · check-log-values.mjs v3.2. منطق القايمة والبروفايل ما اتلمسش.
 //
 // 🔴 **الـ Worker ده بس — مفيش واجهة في الريبو ده.** الواجهة صفحة
 //    `Courier-Names.html` جوّه `Delivery-COD-Operations-Center` (نفس نمط
@@ -50,8 +55,8 @@
 //    الصورة مش حساسة (قرار أحمد) — مصغّرة base64 في `courier_photos`.
 // ══════════════════════════════════════════════════════════════
 const TOOL_NAME      = 'courier_names';
-const WORKER_VERSION = '2.2.0';
-const API_VERSION    = '2026-10';
+const WORKER_VERSION = '2.3.0';
+const API_VERSION    = '2026-10';   // ← مصدر واحد: shopifyGQL و diagShopifyApp (Step 5A ⑨)
 
 // ─── §CONSTANTS::definition ───
 const DEF_NAMESPACE = 'custom';
@@ -202,6 +207,37 @@ async function shopifyGQL(env, token, query, variables = {}, opName = 'query') {
   }
   throw lastErr || new Error(`${opName}: unknown failure`);
 }
+
+// ─── §DIAG::shopifyApp — سطرين إلزاميين في `?action=diag` (worker-builder Step 5A ⑨) ───
+// ① أنهي Custom App الـ Worker واخد منه صلاحياته ② الإصدار المطلوب ↔ اللي شوبيفاي نفّذت بيه فعلًا.
+// منسوخة من templates/worker-skeleton.js كما هي. مستقلة بنداءها، ومابترميش — الفشل سطر أحمر لوحده.
+async function diagShopifyApp(env, token, apiVersion) {
+  const A = 'تطبيق شوبيفاي (Custom App)', V = 'شوبيفاي API version';
+  try {
+    const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/api/${apiVersion}/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
+      body: JSON.stringify({ query: '{ currentAppInstallation { app { title apiKey } } }' }),
+    });
+    const served = resp.headers.get('X-Shopify-API-Version');
+    const version = {
+      ok: served === apiVersion, label: V,
+      detail: served
+        ? `المطلوب ${apiVersion} · الفعلي ${served}` + (served === apiVersion ? '' : ' — الأداة شغّالة على إصدار غير المكتوب في الكود')
+        : `المطلوب ${apiVersion} · شوبيفاي ما رجّعتش الهيدر X-Shopify-API-Version`,
+    };
+    const data = await resp.json().catch(() => null);
+    const app = data?.data?.currentAppInstallation?.app;
+    const why = data?.errors?.map?.(e => e.message).join(' | ') || `HTTP ${resp.status}`;
+    return [
+      { ok: !!app?.title, label: A, detail: app?.title ? `${app.title} · Client ID ${app.apiKey}` : `تعذّر — ${why}` },
+      version,
+    ];
+  } catch (e) {
+    return [{ ok: false, label: A, detail: e.message }, { ok: false, label: V, detail: `المطلوب ${apiVersion} · ${e.message}` }];
+  }
+}
+
 
 // ══════════════════════════════════════════════════════════════
 // §COURIERS — قراءة وكتابة تعريف `custom.courier`
@@ -1024,6 +1060,8 @@ async function handleDiag(env, request) {
         push(true, 'تعريف custom.courier',
              `${def.couriers.length} مندوب · validationStatus=${def.validationStatus ?? '—'}`);
       } catch (e) { push(false, 'تعريف custom.courier', `FAILED: ${e.message}`); }
+      // التطبيق والإصدار (Step 5A ⑨) — نفس شكل `checks` هنا ({ ok, label, detail })
+      checks.push(...await diagShopifyApp(env, token, API_VERSION));
       push(true, 'throttleStatus', _lastThrottle ? JSON.stringify(_lastThrottle) : '—');
       push(true, 'actualQueryCost (آخر نداء)', _lastQueryCost ? JSON.stringify(_lastQueryCost) : '—');
     } catch (e) { push(false, 'OAuth شوبيفاي', `FAILED: ${e.message}`); }
@@ -1040,6 +1078,19 @@ async function handleDiag(env, request) {
 // §HANDLER
 // ══════════════════════════════════════════════════════════════
 const MAX_LOG_LIMIT = 100;   // `get_logs` — سجل صغير للشاشة، مش تصدير
+
+// ⚠️ قائمة **مقفولة** — القيمة جاية من العميل وبتتلزق في نص SQL (ORDER BY مابيقبلش bind).
+//    أي قيمة برّه القايمة بترجع للافتراضي بدون خطأ (hasOwnProperty — مش الفهرسة المباشرة،
+//    عشان `sortBy=constructor` مايرجّعش دالة من الـ prototype).
+const LOG_SORT_COLUMNS = { date: 'timestamp', time: 'timestamp', employee: 'employee', type: 'type' };
+function orderByClause(sortBy, sortDir) {
+  const key = String(sortBy || '');
+  const col = Object.prototype.hasOwnProperty.call(LOG_SORT_COLUMNS, key) ? LOG_SORT_COLUMNS[key] : 'timestamp';
+  const dir = String(sortDir || '').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  // 🔴 كاسر تعادل `id` — الافتراضي (من غير باراميترات) = timestamp DESC, id DESC
+  return col === 'timestamp' ? ` ORDER BY timestamp ${dir}, id ${dir}`
+                             : ` ORDER BY ${col} ${dir}, timestamp DESC, id DESC`;
+}
 
 export default {
   async fetch(request, env) {
@@ -1133,7 +1184,8 @@ export default {
         const limit  = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '30', 10) || 30, 1), MAX_LOG_LIMIT);
         const offset = Math.max(parseInt(url.searchParams.get('offset') || '0', 10) || 0, 0);
         const { results } = await env.DB.prepare(
-          'SELECT timestamp, type, employee, notes, value_before, value_after, extra FROM logs WHERE tool = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?'
+          'SELECT timestamp, type, employee, notes, value_before, value_after, extra FROM logs WHERE tool = ?' +
+          orderByClause(url.searchParams.get('sortBy'), url.searchParams.get('sortDir')) + ' LIMIT ? OFFSET ?'
         ).bind(TOOL_NAME, limit, offset).all();
         return json({ ok: true, entries: results }, 200, request);
       }

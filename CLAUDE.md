@@ -1,6 +1,6 @@
 # Courier-Names — Worker أسماء المناديب (`courier-names-worker`)
 
-**الإصدار:** `2.2.0` · **الأداة:** أسماء المناديب — إضافة / حذف / ترتيب قايمة `custom.courier` **+ بروفايل المندوب في D1** (تليفونين · صورة · رقم قومي بـPIN · `extra`)
+**الإصدار:** `2.3.0` · **الأداة:** أسماء المناديب — إضافة / حذف / ترتيب قايمة `custom.courier` **+ بروفايل المندوب في D1** (تليفونين · صورة · رقم قومي بـPIN · `extra`)
 
 > 🔴 **الريبو ده Worker وبس.** الواجهة صفحة `Courier-Names.html` جوّه
 > `Delivery-COD-Operations-Center` (قسم «أدوات أخرى» في الرئيسية). نفس نمط
@@ -26,13 +26,13 @@
 
 | action | method | بتعمل |
 |---|---|---|
-| `get_config` · `diag` | GET | النسخة · فحص ذاتي (سر + بصمة + D1 + OAuth + `write_orders` + قراءة التعريف + `throttleStatus`/`actualQueryCost`) |
+| `get_config` · `diag` | GET | النسخة · فحص ذاتي (سر + بصمة + D1 + OAuth + `write_orders` + قراءة التعريف + **تطبيق شوبيفاي (Custom App)** + **شوبيفاي API version (المطلوب · الفعلي)** + `throttleStatus`/`actualQueryCost`) |
 | `get_couriers` | GET | القايمة الحالية بالترتيب + `validationStatus` + الأسماء النظامية |
 | `courier_usage?name=` | GET | كام أوردر عليه المندوب (إجمالي · نشط S1: `Ready`/`Shipped`/`In-Return`) + `reliable` |
 | `add_courier` | POST | `{employee, name}` — بيتضاف **في آخر القايمة** |
 | `remove_courier` | POST | `{employee, name}` |
 | `reorder_couriers` | POST | `{employee, couriers[]}` — ترتيب بس، **نفس الأسماء** |
-| `get_logs` | GET | آخر تعديلات الأداة (حد أقصى ١٠٠) |
+| `get_logs` | GET | آخر تعديلات الأداة (حد أقصى ١٠٠) — من v2.3.0 `sortBy` (`date`·`time`·`employee`·`type`) + `sortDir` (`asc`/`desc`) اختياريين؛ من غيرهم أو بقيمة برّه القايمة = `timestamp DESC, id DESC` |
 | `get_couriers` (v2) | GET | + `profiles{اسم→بروفايل}` (تليفونين · `hasPhoto` · `nationalIdMasked` · `missing[]` · `version`) + `removedProfiles` + `profilesError` |
 | `get_courier_profiles` | GET | **للأدوات التانية** — D1 بس (بلا شوبيفاي)، `?status=all` يشمل المحذوفين. **بلا أي حقل رقم قومي** |
 | `get_courier_photo?name=` | GET | الصورة كـ`dataUrl` (الـ`<img src>` مابيبعتش Authorization) |
@@ -135,16 +135,16 @@ type : add_courier · remove_courier · reorder_couriers   ← اتبعتت لش
 
 | المهارة | الإصدار |
 |---|---|
-| ecommoda-worker-builder | v4.5.0 |
+| ecommoda-worker-builder | v4.6.1 |
 | ecommoda-constants | v6.5.0 (§1 API Version فقط — باقي البنود ماتراجعتش) |
 | shopify-graphql-helper | v3.4.0 (بنود ترقية 2026-10 فقط §1B — باقي البنود ماتراجعتش) |
 
 ## الفحص
 
 ```bash
-node worker-check.mjs        # ٥٣ بند — SQLite حقيقي (node:sqlite) + شوبيفاي وهمي، بلا شبكة (Node 22+)
+node worker-check.mjs        # ٦٣ بند — SQLite حقيقي (node:sqlite) + شوبيفاي وهمي، بلا شبكة (Node 22+)
 node check-log-values.mjs    # لازم exit 0 قبل أي تسليم
 ```
 ⚠️ **ما اتجرّبش على D1 ولا شوبيفاي حقيقيين.** `D1` الحقيقية ممكن تفرق في تفاصيل (`meta.changes` · `batch`) — أول نداء حقيقي بعد النشر هو الاختبار الفعلي، ومعاه `?action=diag`.
 
-آخر تحديث: 27-12-2026 — v2.2.0 (ترقية Shopify Admin API 2026-01 → 2026-10 — `API_VERSION` بس؛ `metafieldDefinitionUpdate` و`ordersCount` + فلاتر `courier_usage` اتأكدوا على 2026-10 بلا تعديل، والـ control = ٠ حيًا). السابق: 27-12-2026 — v2.1.0 (الاسم بالعربي · نشط/غير نشط). السابق: 24-11-2026 — v2.0.0 (بروفايل المندوب في D1 · الرقم القومي بـPIN). السابق: 05-10-2026 — v1.0.0 (الإطلاق الأول).
+آخر تحديث: 28-12-2026 — v2.3.0 (مطابقة `ecommoda-worker-builder` v4.6.1: سطري التطبيق والإصدار في `diag` + ترتيب `get_logs` بـ `sortBy`/`sortDir` وكاسر تعادل + `check-log-values.mjs` v3.2). السابق: 27-12-2026 — v2.2.0 (ترقية Shopify Admin API 2026-01 → 2026-10 — `API_VERSION` بس؛ `metafieldDefinitionUpdate` و`ordersCount` + فلاتر `courier_usage` اتأكدوا على 2026-10 بلا تعديل، والـ control = ٠ حيًا). السابق: 27-12-2026 — v2.1.0 (الاسم بالعربي · نشط/غير نشط). السابق: 24-11-2026 — v2.0.0 (بروفايل المندوب في D1 · الرقم القومي بـPIN). السابق: 05-10-2026 — v1.0.0 (الإطلاق الأول).
